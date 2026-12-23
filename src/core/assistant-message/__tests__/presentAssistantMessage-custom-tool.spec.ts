@@ -94,6 +94,11 @@ describe("presentAssistantMessage - Custom Tools Security Disable", () => {
 
 		expect(customToolRegistry.has).not.toHaveBeenCalled()
 		expect(customToolRegistry.get).not.toHaveBeenCalled()
-		expect(mockTask.recordToolError).toHaveBeenCalledWith("test_custom_tool", expect.any(String))
+		expect(mockTask.pushToolResultToUserContent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "tool_result",
+				is_error: true,
+			}),
+		)
 	})
 })
