@@ -146,12 +146,6 @@ export function isToolAllowedForMode(
 		return true
 	}
 
-	// For now, allow all custom tools in any mode.
-	// As a follow-up we should expand the custom tool definition to include mode restrictions.
-	if (experiments?.customTools && customToolRegistry.has(tool)) {
-		return true
-	}
-
 	// Check if this is a dynamic MCP tool (mcp_serverName_toolName)
 	// These should be allowed if the mcp group is allowed for the mode
 	const isDynamicMcpTool = tool.startsWith("mcp_")

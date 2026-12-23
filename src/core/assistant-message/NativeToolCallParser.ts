@@ -986,10 +986,6 @@ export class NativeToolCallParser {
 					break
 
 				default:
-					if (customToolRegistry.has(resolvedName)) {
-						nativeArgs = args as NativeArgsFor<TName>
-					}
-
 					break
 			}
 
