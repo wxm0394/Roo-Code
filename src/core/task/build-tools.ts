@@ -1,9 +1,7 @@
-import path from "path"
 
 import type OpenAI from "openai"
 
 import type { ProviderSettings, ModeConfig, ModelInfo } from "@roo-code/types"
-import { customToolRegistry, formatNative } from "@roo-code/core"
 
 import type { ClineProvider } from "../webview/ClineProvider"
 import { getRooDirectoriesForCwd } from "../../services/roo-config/index.js"
@@ -128,18 +126,8 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	const mcpTools = getMcpServerTools(mcpHub)
 	const filteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, experiments)
 
-	// Add custom tools if they are available and the experiment is enabled.
-	let nativeCustomTools: OpenAI.Chat.ChatCompletionFunctionTool[] = []
-
-	if (experiments?.customTools) {
-		const toolDirs = getRooDirectoriesForCwd(cwd).map((dir) => path.join(dir, "tools"))
-		await customToolRegistry.loadFromDirectoriesIfStale(toolDirs)
-		const customTools = customToolRegistry.getAllSerialized()
-
-		if (customTools.length > 0) {
-			nativeCustomTools = customTools.map(formatNative)
-		}
-	}
+	// Custom tools (.roo/tools) are disabled for security (arbitrary Node.js execution); use MCP servers instead.
+	const nativeCustomTools: OpenAI.Chat.ChatCompletionFunctionTool[] = []
 
 	// Combine filtered tools (for backward compatibility and for allowedFunctionNames)
 	const filteredTools = [...filteredNativeTools, ...filteredMcpTools, ...nativeCustomTools]

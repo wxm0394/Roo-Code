@@ -23,10 +23,19 @@ type ExecFunction = (
 ) => void
 
 type PromisifiedExec = (command: string, options?: { cwd?: string }) => Promise<{ stdout: string; stderr: string }>
+type PromisifiedExecFile = (
+	file: string,
+	args: string[],
+	options: { cwd: string },
+) => Promise<{ stdout: string; stderr: string }>
 
-// Mock child_process.exec
+const execMock = vitest.hoisted(() => vitest.fn<ExecFunction>())
+const execFileMock = vitest.hoisted(() => vitest.fn<PromisifiedExecFile>())
+
+// Mock child_process.exec and execFile
 vitest.mock("child_process", () => ({
-	exec: vitest.fn(),
+	exec: execMock,
+	execFile: execFileMock,
 }))
 
 // Mock fs.promises
@@ -49,11 +58,14 @@ vitest.mock("vscode", () => ({
 
 // Mock util.promisify to return our own mock function
 vitest.mock("util", () => ({
-	promisify: vitest.fn((fn: ExecFunction): PromisifiedExec => {
-		return async (command: string, options?: { cwd?: string }) => {
+	promisify: vitest.fn((fn: ExecFunction | PromisifiedExecFile) => {
+		if (fn === execFileMock) {
+			return execFileMock
+		}
+		const execAsync: PromisifiedExec = async (command, options) => {
 			// Call the original mock to maintain the mock implementation
 			return new Promise((resolve, reject) => {
-				fn(
+				execMock(
 					command,
 					options || {},
 					(error: ExecException | null, result?: { stdout: string; stderr: string }) => {
@@ -66,6 +78,7 @@ vitest.mock("util", () => ({
 				)
 			})
 		}
+		return execAsync
 	}),
 }))
 
@@ -145,29 +158,33 @@ describe("git utils", () => {
 			"2024-01-05",
 		].join("\n")
 
-		it("should return commits when git is installed and repo exists", async () => {
+		it.each([
+			"test",
+			"two words",
+			'--author="two words" & $HOME',
+			'"; $(printf injected); "',
+			"`printf injected`",
+			"first line\nsecond line",
+			"--all",
+		])("should pass %s as one grep argument", async (query) => {
 			// Set up mock responses
 			const responses = new Map([
 				["git --version", { stdout: "git version 2.39.2", stderr: "" }],
 				["git rev-parse --git-dir", { stdout: ".git", stderr: "" }],
-				[
-					'git log -n 10 --format="%H%n%h%n%s%n%an%n%ad" --date=short --grep="test" --regexp-ignore-case',
-					{ stdout: mockCommitData, stderr: "" },
-				],
 			])
 
-			vitest.mocked(exec).mockImplementation((command: string, options: any, callback: any) => {
-				// Find matching response
+			execMock.mockImplementation((command, _options, callback) => {
 				for (const [cmd, response] of responses) {
 					if (command === cmd) {
 						callback(null, response)
-						return {} as any
+						return
 					}
 				}
 				callback(new Error(`Unexpected command: ${command}`))
 			})
+			execFileMock.mockResolvedValueOnce({ stdout: mockCommitData, stderr: "" })
 
-			const result = await searchCommits("test", cwd)
+			const result = await searchCommits(query, cwd)
 
 			// First verify the result is correct
 			expect(result).toHaveLength(2)
@@ -182,10 +199,20 @@ describe("git utils", () => {
 			// Then verify all commands were called correctly
 			expect(vitest.mocked(exec)).toHaveBeenCalledWith("git --version", {}, expect.any(Function))
 			expect(vitest.mocked(exec)).toHaveBeenCalledWith("git rev-parse --git-dir", { cwd }, expect.any(Function))
-			expect(vitest.mocked(exec)).toHaveBeenCalledWith(
-				'git log -n 10 --format="%H%n%h%n%s%n%an%n%ad" --date=short --grep="test" --regexp-ignore-case',
+			expect(execMock).toHaveBeenCalledTimes(2)
+			expect(execFileMock).toHaveBeenCalledTimes(1)
+			expect(execFileMock).toHaveBeenCalledWith(
+				"git",
+				[
+					"log",
+					"-n",
+					"10",
+					"--format=%H%n%h%n%s%n%an%n%ad",
+					"--date=short",
+					`--grep=${query}`,
+					"--regexp-ignore-case",
+				],
 				{ cwd },
-				expect.any(Function),
 			)
 		})
 
@@ -234,28 +261,28 @@ describe("git utils", () => {
 			const responses = new Map([
 				["git --version", { stdout: "git version 2.39.2", stderr: "" }],
 				["git rev-parse --git-dir", { stdout: ".git", stderr: "" }],
-				[
-					'git log -n 10 --format="%H%n%h%n%s%n%an%n%ad" --date=short --grep="abc123" --regexp-ignore-case',
-					{ stdout: "", stderr: "" },
-				],
-				[
-					'git log -n 10 --format="%H%n%h%n%s%n%an%n%ad" --date=short --author-date-order abc123',
-					{ stdout: mockCommitData, stderr: "" },
-				],
 			])
 
-			vitest.mocked(exec).mockImplementation((command: string, options: any, callback: any) => {
+			execMock.mockImplementation((command, _options, callback) => {
 				for (const [cmd, response] of responses) {
 					if (command === cmd) {
 						callback(null, response)
-						return {} as any
+						return
 					}
 				}
 				callback(new Error("Unexpected command"))
-				return {} as any
 			})
+			execFileMock
+				.mockResolvedValueOnce({ stdout: "", stderr: "" })
+				.mockResolvedValueOnce({ stdout: mockCommitData, stderr: "" })
 
 			const result = await searchCommits("abc123", cwd)
+			expect(execFileMock).toHaveBeenNthCalledWith(
+				2,
+				"git",
+				["log", "-n", "10", "--format=%H%n%h%n%s%n%an%n%ad", "--date=short", "--author-date-order", "abc123"],
+				{ cwd },
+			)
 			expect(result).toHaveLength(2)
 			expect(result[0]).toEqual({
 				hash: "abc123def456",
