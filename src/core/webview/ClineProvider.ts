@@ -1849,6 +1849,20 @@ export class ClineProvider
 	}
 
 	/**
+	 * Incrementally appends a newly created ClineMessage to the webview without
+	 * re-serializing the entire ExtensionState and clineMessages array over IPC.
+	 * Increments `clineMessagesSeq` so any stale in-flight full state push is ignored.
+	 */
+	async postMessageCreatedToWebview(message: ClineMessage): Promise<void> {
+		this.clineMessagesSeq++
+		await this.postMessageToWebview({
+			type: "messageCreated",
+			clineMessage: message,
+			clineMessagesSeq: this.clineMessagesSeq,
+		})
+	}
+
+	/**
 	 * Like postStateToWebview but intentionally omits both clineMessages and taskHistory.
 	 *
 	 * Rationale:

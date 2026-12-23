@@ -334,6 +334,30 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 					setCommands(message.commands ?? [])
 					break
 				}
+				case "messageCreated": {
+					const clineMessage = message.clineMessage
+					if (!clineMessage) {
+						break
+					}
+					setState((prevState) => {
+						const nextSeq =
+							message.clineMessagesSeq !== undefined
+								? Math.max(prevState.clineMessagesSeq ?? 0, message.clineMessagesSeq)
+								: prevState.clineMessagesSeq
+						const existingIndex = findLastIndex(prevState.clineMessages, (msg) => msg.ts === clineMessage.ts)
+						if (existingIndex !== -1) {
+							const newClineMessages = [...prevState.clineMessages]
+							newClineMessages[existingIndex] = clineMessage
+							return { ...prevState, clineMessages: newClineMessages, clineMessagesSeq: nextSeq }
+						}
+						return {
+							...prevState,
+							clineMessages: [...prevState.clineMessages, clineMessage],
+							clineMessagesSeq: nextSeq,
+						}
+					})
+					break
+				}
 				case "messageUpdated": {
 					const clineMessage = message.clineMessage!
 					setState((prevState) => {
