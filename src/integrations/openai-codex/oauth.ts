@@ -705,7 +705,7 @@ export class OpenAiCodexOAuthManager {
 				5 * 60 * 1000,
 			) // 5 minutes
 
-			server.listen(OPENAI_CODEX_OAUTH_CONFIG.callbackPort, () => {
+			server.listen(OPENAI_CODEX_OAUTH_CONFIG.callbackPort, "127.0.0.1", () => {
 				if (this.pendingAuth) {
 					this.pendingAuth.server = server
 				}

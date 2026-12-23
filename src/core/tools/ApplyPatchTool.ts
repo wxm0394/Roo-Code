@@ -1,4 +1,5 @@
 import fs from "fs/promises"
+import fsSync from "fs"
 import path from "path"
 
 import { type ClineSayTool, DEFAULT_WRITE_DELAY_MS } from "@roo-code/types"
@@ -85,10 +86,22 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				return
 			}
 
-			// Process each hunk
+			// Process each hunk (CVE-2026-81837: enforce .rooignore and workspace boundary BEFORE reading)
 			const readFile = async (filePath: string): Promise<string> => {
 				const absolutePath = path.resolve(task.cwd, filePath)
-				return await fs.readFile(absolutePath, "utf8")
+				if (task.rooIgnoreController && !task.rooIgnoreController.validateAccess(filePath)) {
+					throw new Error(`Access denied by .rooignore: ${filePath}`)
+				}
+				let realPath = absolutePath
+				try {
+					realPath = fsSync.realpathSync(absolutePath)
+				} catch {
+					// File may not exist yet; check lexical resolved path
+				}
+				if (isPathOutsideWorkspace(absolutePath) || isPathOutsideWorkspace(realPath)) {
+					throw new Error(`Path traversal blocked: cannot read file outside workspace (${filePath})`)
+				}
+				return await fs.readFile(realPath, "utf8")
 			}
 
 			let changes: ApplyPatchFileChange[]

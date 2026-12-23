@@ -4,6 +4,7 @@ import fs from "fs/promises"
 import fsSync from "fs"
 import ignore, { Ignore } from "ignore"
 import * as vscode from "vscode"
+import { parseCommand } from "../../shared/parse-command"
 
 export const LOCK_TEXT_SYMBOL = "\u{1F512}"
 
@@ -126,12 +127,8 @@ export class RooIgnoreController {
 			return undefined
 		}
 
-		// Split command into parts and get the base command
-		const parts = command.trim().split(/\s+/)
-		const baseCommand = parts[0].toLowerCase()
-
 		// Commands that read file contents
-		const fileReadingCommands = [
+		const fileReadingCommands = new Set([
 			// Unix commands
 			"cat",
 			"less",
@@ -139,29 +136,59 @@ export class RooIgnoreController {
 			"head",
 			"tail",
 			"grep",
+			"rg",
 			"awk",
 			"sed",
+			"nl",
+			"tac",
+			"strings",
+			"base64",
+			"xxd",
+			"od",
+			"diff",
+			"cp",
+			"mv",
 			// PowerShell commands and aliases
 			"get-content",
 			"gc",
 			"type",
 			"select-string",
 			"sls",
-		]
+		])
 
-		if (fileReadingCommands.includes(baseCommand)) {
-			// Check each argument that could be a file path
-			for (let i = 1; i < parts.length; i++) {
-				const arg = parts[i]
-				// Skip command flags/options (both Unix and PowerShell style)
-				if (arg.startsWith("-") || arg.startsWith("/")) {
+		const wrapperCommands = new Set(["env", "command", "sudo", "nice", "nohup", "time"])
+		const isWindows = process.platform === "win32"
+
+		// Validate EVERY sub-command extracted by the hardened parser (handles &&, ;, |, |&, $(...))
+		const subCommands = parseCommand(command)
+		for (const sub of subCommands) {
+			const parts = sub.trim().split(/\s+/).filter(Boolean)
+			if (parts.length === 0) continue
+
+			let cmdIdx = 0
+			while (cmdIdx < parts.length && wrapperCommands.has(parts[cmdIdx].toLowerCase())) {
+				cmdIdx++
+			}
+			if (cmdIdx >= parts.length) continue
+
+			const baseCommand = path.basename(parts[cmdIdx]).toLowerCase()
+			if (!fileReadingCommands.has(baseCommand)) {
+				continue
+			}
+
+			for (let i = cmdIdx + 1; i < parts.length; i++) {
+				const rawArg = parts[i]
+				const arg = rawArg.replace(/^['"]|['"]$/g, "")
+				if (!arg) continue
+
+				// Skip flags: only treat leading '/' as a flag on Windows (on POSIX '/' is an absolute path!)
+				if (arg.startsWith("-") || (isWindows && arg.startsWith("/"))) {
 					continue
 				}
-				// Ignore PowerShell parameter names
-				if (arg.includes(":")) {
+				// On Windows skip PowerShell parameter names unless it is a drive path (e.g. C:\...)
+				if (isWindows && arg.includes(":") && !/^[A-Za-z]:[\\/]/.test(arg)) {
 					continue
 				}
-				// Validate file access
 				if (!this.validateAccess(arg)) {
 					return arg
 				}
