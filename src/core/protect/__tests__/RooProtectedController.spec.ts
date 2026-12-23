@@ -163,6 +163,11 @@ describe("RooProtectedController", () => {
 				".vscode/**",
 				"*.code-workspace",
 				".rooprotected",
+				".git/**",
+				".husky/**",
+				".env",
+				".env.*",
+				".mcp.json",
 				"AGENTS.md",
 				"AGENT.md",
 			])
