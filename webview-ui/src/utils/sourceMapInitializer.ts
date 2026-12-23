@@ -14,8 +14,8 @@ import { enhanceErrorWithSourceMaps } from "./sourceMapUtils"
  * Initialize source map support for production builds
  */
 export function initializeSourceMaps(): void {
-	if (process.env.NODE_ENV !== "production") {
-		// Only needed in production builds
+	if (process.env.NODE_ENV !== "production" || !process.env.ENABLE_PRODUCTION_SOURCEMAPS) {
+		// Production builds omit .map files by default; skip preload fetches unless explicitly enabled.
 		return
 	}
 

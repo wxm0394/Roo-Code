@@ -81,6 +81,8 @@ export default defineConfig(({ mode }) => {
 		define["process.env.PKG_OUTPUT_CHANNEL"] = JSON.stringify("Roo-Code-Nightly")
 	}
 
+	const isProduction = mode === "production"
+
 	const plugins: PluginOption[] = [
 		react({
 			babel: {
@@ -90,7 +92,7 @@ export default defineConfig(({ mode }) => {
 		tailwindcss(),
 		persistPortPlugin(),
 		wasmPlugin(),
-		sourcemapPlugin(),
+		...(!isProduction ? [sourcemapPlugin()] : []),
 	]
 
 	return {
@@ -106,8 +108,8 @@ export default defineConfig(({ mode }) => {
 			outDir,
 			emptyOutDir: true,
 			reportCompressedSize: false,
-			// Generate complete source maps with original TypeScript sources
-			sourcemap: true,
+			// Omit sourcemaps in production builds to avoid shipping multi-MB .map files in VSIX
+			sourcemap: !isProduction,
 			// Ensure source maps are properly included in the build
 			minify: mode === "production" ? "esbuild" : false,
 			// Use a single combined CSS bundle so all webviews share styles

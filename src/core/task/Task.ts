@@ -403,6 +403,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// Token Usage Throttling - Debounced emit function
 	private readonly TOKEN_USAGE_EMIT_INTERVAL_MS = 2000 // 2 seconds
 	private debouncedEmitTokenUsage: ReturnType<typeof debounce>
+	private debouncedSaveClineMessages: ReturnType<typeof debounce>
+	private _isInDebouncedSave = false
+	private readonly SAVE_CLINE_MESSAGES_DEBOUNCE_MS = 300
+	private readonly SAVE_CLINE_MESSAGES_MAX_WAIT_MS = 1500
 
 	// Cloud Sync Tracking
 	// Initial status for the task's history item (set at creation time to avoid race conditions)
@@ -537,6 +541,22 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			},
 			this.TOKEN_USAGE_EMIT_INTERVAL_MS,
 			{ leading: true, trailing: true, maxWait: this.TOKEN_USAGE_EMIT_INTERVAL_MS },
+		)
+
+		// Coalesce rapid disk writes of ui_messages.json during streaming/tool bursts
+		// while persisting the first message immediately (leading: true) and flushing
+		// trailing changes within maxWait or on explicit save/abort/dispose.
+		this.debouncedSaveClineMessages = debounce(
+			() => {
+				this._isInDebouncedSave = true
+				try {
+					return this.saveClineMessages()
+				} finally {
+					this._isInDebouncedSave = false
+				}
+			},
+			this.SAVE_CLINE_MESSAGES_DEBOUNCE_MS,
+			{ leading: true, trailing: true, maxWait: this.SAVE_CLINE_MESSAGES_MAX_WAIT_MS },
 		)
 
 		if (historyItem) {
@@ -1100,7 +1120,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	private async saveApiConversationHistory(): Promise<boolean> {
 		try {
 			await saveApiMessages({
-				messages: structuredClone(this.apiConversationHistory),
+				messages: [...this.apiConversationHistory],
 				taskId: this.taskId,
 				globalStoragePath: this.globalStoragePath,
 			})
@@ -1144,11 +1164,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	private async addToClineMessages(message: ClineMessage) {
 		this.clineMessages.push(message)
 		const provider = this.providerRef.deref()
-		// Avoid resending large, mostly-static fields (notably taskHistory) on every chat message update.
-		// taskHistory is maintained in-memory in the webview and updated via taskHistoryItemUpdated.
-		await provider?.postStateToWebviewWithoutTaskHistory()
+		// Use O(1) incremental IPC when supported, falling back to full state push for legacy/mock providers.
+		if (typeof provider?.postMessageCreatedToWebview === "function") {
+			await provider.postMessageCreatedToWebview(message)
+		} else {
+			await provider?.postStateToWebviewWithoutTaskHistory()
+		}
 		this.emit(RooCodeEventName.Message, { action: "created", message })
-		await this.saveClineMessages()
+		await this.debouncedSaveClineMessages()
 	}
 
 	public async overwriteClineMessages(newMessages: ClineMessage[]) {
@@ -1164,9 +1187,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	private async saveClineMessages(): Promise<boolean> {
+		if (!this._isInDebouncedSave) {
+			this.debouncedSaveClineMessages.cancel()
+		}
 		try {
 			await saveTaskMessages({
-				messages: structuredClone(this.clineMessages),
+				messages: this.clineMessages.map((msg) => ({ ...msg })),
 				taskId: this.taskId,
 				globalStoragePath: this.globalStoragePath,
 			})
@@ -2245,6 +2271,13 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 	public dispose(): void {
 		console.log(`[Task#dispose] disposing task ${this.taskId}.${this.instanceId}`)
+
+		// Flush any pending coalesced ui_messages.json write before tearing down
+		try {
+			this.debouncedSaveClineMessages.flush()
+		} catch (error) {
+			console.error("Error flushing pending message saves:", error)
+		}
 
 		// Cancel any in-progress HTTP request
 		try {

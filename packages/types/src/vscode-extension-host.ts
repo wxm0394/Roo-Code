@@ -30,6 +30,7 @@ export interface ExtensionMessage {
 		| "theme"
 		| "workspaceUpdated"
 		| "invoke"
+		| "messageCreated"
 		| "messageUpdated"
 		| "mcpServers"
 		| "enhancedPrompt"
@@ -122,6 +123,7 @@ export interface ExtensionMessage {
 		path?: string
 	}>
 	clineMessage?: ClineMessage
+	clineMessagesSeq?: number
 	routerModels?: RouterModels
 	openAiModels?: string[]
 	ollamaModels?: ModelRecord

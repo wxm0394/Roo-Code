@@ -143,16 +143,15 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	const contextProxy = await ContextProxy.getInstance(context)
 
-	// Initialize code index managers for all workspace folders.
-	const codeIndexManagers: CodeIndexManager[] = []
+	// Defer CodeIndexManager initialization during startup unless codebase indexing is explicitly enabled.
+	// When disabled, CodeIndexManager will still be lazily created on demand via webviewMessageHandler.
+	const codebaseIndexConfig = contextProxy?.getGlobalState?.("codebaseIndexConfig")
 
-	if (vscode.workspace.workspaceFolders) {
+	if (codebaseIndexConfig?.codebaseIndexEnabled && vscode.workspace.workspaceFolders) {
 		for (const folder of vscode.workspace.workspaceFolders) {
 			const manager = CodeIndexManager.getInstance(context, folder.uri.fsPath)
 
 			if (manager) {
-				codeIndexManagers.push(manager)
-
 				// Initialize in background; do not block extension activation
 				void manager.initialize(contextProxy).catch((error) => {
 					const message = error instanceof Error ? error.message : String(error)

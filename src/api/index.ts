@@ -5,36 +5,37 @@ import { isRetiredProvider, type ProviderSettings, type ModelInfo } from "@roo-c
 
 import { ApiStream } from "./transform/stream"
 
-import {
-	AnthropicHandler,
-	AwsBedrockHandler,
-	OpenRouterHandler,
-	PoeHandler,
-	VertexHandler,
-	AnthropicVertexHandler,
-	OpenAiHandler,
-	OpenAiCodexHandler,
-	LmStudioHandler,
-	GeminiHandler,
-	OpenAiNativeHandler,
-	DeepSeekHandler,
-	MoonshotHandler,
-	MistralHandler,
-	VsCodeLmHandler,
-	RequestyHandler,
-	UnboundHandler,
-	FakeAIHandler,
-	XAIHandler,
-	LiteLLMHandler,
-	QwenCodeHandler,
-	SambaNovaHandler,
-	ZAiHandler,
-	FireworksHandler,
-	VercelAiGatewayHandler,
-	MiniMaxHandler,
-	BasetenHandler,
-} from "./providers"
+// Direct per-provider imports keep Vitest/TypeScript/Knip natively compatible,
+// while esbuild's lazyApiProviders plugin rewrites them to on-demand require()
+// calls inside buildApiHandler() for the production extension bundle.
+import { AnthropicHandler } from "./providers/anthropic"
+import { OpenRouterHandler } from "./providers/openrouter"
+import { AwsBedrockHandler } from "./providers/bedrock"
+import { AnthropicVertexHandler } from "./providers/anthropic-vertex"
+import { VertexHandler } from "./providers/vertex"
+import { OpenAiHandler } from "./providers/openai"
 import { NativeOllamaHandler } from "./providers/native-ollama"
+import { LmStudioHandler } from "./providers/lm-studio"
+import { GeminiHandler } from "./providers/gemini"
+import { OpenAiCodexHandler } from "./providers/openai-codex"
+import { OpenAiNativeHandler } from "./providers/openai-native"
+import { DeepSeekHandler } from "./providers/deepseek"
+import { QwenCodeHandler } from "./providers/qwen-code"
+import { MoonshotHandler } from "./providers/moonshot"
+import { VsCodeLmHandler } from "./providers/vscode-lm"
+import { MistralHandler } from "./providers/mistral"
+import { RequestyHandler } from "./providers/requesty"
+import { UnboundHandler } from "./providers/unbound"
+import { FakeAIHandler } from "./providers/fake-ai"
+import { XAIHandler } from "./providers/xai"
+import { LiteLLMHandler } from "./providers/lite-llm"
+import { SambaNovaHandler } from "./providers/sambanova"
+import { ZAiHandler } from "./providers/zai"
+import { FireworksHandler } from "./providers/fireworks"
+import { VercelAiGatewayHandler } from "./providers/vercel-ai-gateway"
+import { MiniMaxHandler } from "./providers/minimax"
+import { BasetenHandler } from "./providers/baseten"
+import { PoeHandler } from "./providers/poe"
 
 export interface SingleCompletionHandler {
 	completePrompt(prompt: string): Promise<string>

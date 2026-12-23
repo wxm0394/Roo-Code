@@ -33,7 +33,7 @@ async function main() {
 	const production = process.argv.includes("--production")
 	const watch = process.argv.includes("--watch")
 	const minify = production
-	const sourcemap = true // Always generate source maps for error handling.
+	const sourcemap = !production // Strip sourcemaps in production builds to slim VSIX size.
 
 	/**
 	 * @type {import('esbuild').BuildOptions}
@@ -61,6 +61,33 @@ async function main() {
 	 * @type {import('esbuild').Plugin[]}
 	 */
 	const plugins = [
+		{
+			name: "lazyApiProviders",
+			setup(build) {
+				const apiIndexPath = path.resolve(srcDir, "api", "index.ts")
+				build.onLoad({ filter: /api[/\\]index\.ts$/ }, async (args) => {
+					if (path.resolve(args.path) !== apiIndexPath) {
+						return null
+					}
+					let contents = await fs.promises.readFile(args.path, "utf8")
+					const providerImports = new Map()
+					contents = contents.replace(
+						/^import\s+\{\s*(\w+)\s*\}\s+from\s+"(\.\/providers\/[^"]+)"\s*$/gm,
+						(_, symbol, spec) => {
+							providerImports.set(symbol, spec)
+							return ""
+						},
+					)
+					for (const [symbol, spec] of providerImports.entries()) {
+						contents = contents.replace(
+							new RegExp(`\\bnew\\s+${symbol}\\(`, "g"),
+							`new (require("${spec}").${symbol})(`,
+						)
+					}
+					return { contents, loader: "ts", resolveDir: path.dirname(args.path) }
+				})
+			},
+		},
 		{
 			name: "copyFiles",
 			setup(build) {
