@@ -145,7 +145,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Defer CodeIndexManager initialization during startup unless codebase indexing is explicitly enabled.
 	// When disabled, CodeIndexManager will still be lazily created on demand via webviewMessageHandler.
-	const codebaseIndexConfig = contextProxy.getGlobalState("codebaseIndexConfig")
+	const codebaseIndexConfig = contextProxy?.getGlobalState?.("codebaseIndexConfig")
 
 	if (codebaseIndexConfig?.codebaseIndexEnabled && vscode.workspace.workspaceFolders) {
 		for (const folder of vscode.workspace.workspaceFolders) {

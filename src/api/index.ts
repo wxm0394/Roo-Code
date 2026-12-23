@@ -5,9 +5,37 @@ import { isRetiredProvider, type ProviderSettings, type ModelInfo } from "@roo-c
 
 import { ApiStream } from "./transform/stream"
 
-// Providers are loaded lazily inside buildApiHandler() via CommonJS require()
-// so heavy vendor SDKs (AWS Bedrock, Google GenAI, Anthropic, Mistral, etc.)
-// are only evaluated when that provider is actually selected.
+// Direct per-provider imports keep Vitest/TypeScript/Knip natively compatible,
+// while esbuild's lazyApiProviders plugin rewrites them to on-demand require()
+// calls inside buildApiHandler() for the production extension bundle.
+import { AnthropicHandler } from "./providers/anthropic"
+import { OpenRouterHandler } from "./providers/openrouter"
+import { AwsBedrockHandler } from "./providers/bedrock"
+import { AnthropicVertexHandler } from "./providers/anthropic-vertex"
+import { VertexHandler } from "./providers/vertex"
+import { OpenAiHandler } from "./providers/openai"
+import { NativeOllamaHandler } from "./providers/native-ollama"
+import { LmStudioHandler } from "./providers/lm-studio"
+import { GeminiHandler } from "./providers/gemini"
+import { OpenAiCodexHandler } from "./providers/openai-codex"
+import { OpenAiNativeHandler } from "./providers/openai-native"
+import { DeepSeekHandler } from "./providers/deepseek"
+import { QwenCodeHandler } from "./providers/qwen-code"
+import { MoonshotHandler } from "./providers/moonshot"
+import { VsCodeLmHandler } from "./providers/vscode-lm"
+import { MistralHandler } from "./providers/mistral"
+import { RequestyHandler } from "./providers/requesty"
+import { UnboundHandler } from "./providers/unbound"
+import { FakeAIHandler } from "./providers/fake-ai"
+import { XAIHandler } from "./providers/xai"
+import { LiteLLMHandler } from "./providers/lite-llm"
+import { SambaNovaHandler } from "./providers/sambanova"
+import { ZAiHandler } from "./providers/zai"
+import { FireworksHandler } from "./providers/fireworks"
+import { VercelAiGatewayHandler } from "./providers/vercel-ai-gateway"
+import { MiniMaxHandler } from "./providers/minimax"
+import { BasetenHandler } from "./providers/baseten"
+import { PoeHandler } from "./providers/poe"
 
 export interface SingleCompletionHandler {
 	completePrompt(prompt: string): Promise<string>
@@ -94,126 +122,63 @@ export function buildApiHandler(configuration: ProviderSettings): ApiHandler {
 	}
 
 	switch (apiProvider) {
-		case "anthropic": {
-			const { AnthropicHandler } = require("./providers/anthropic") as typeof import("./providers/anthropic")
+		case "anthropic":
 			return new AnthropicHandler(options)
-		}
-		case "openrouter": {
-			const { OpenRouterHandler } = require("./providers/openrouter") as typeof import("./providers/openrouter")
+		case "openrouter":
 			return new OpenRouterHandler(options)
-		}
-		case "bedrock": {
-			const { AwsBedrockHandler } = require("./providers/bedrock") as typeof import("./providers/bedrock")
+		case "bedrock":
 			return new AwsBedrockHandler(options)
-		}
-		case "vertex": {
-			if (options.apiModelId?.startsWith("claude")) {
-				const { AnthropicVertexHandler } =
-					require("./providers/anthropic-vertex") as typeof import("./providers/anthropic-vertex")
-				return new AnthropicVertexHandler(options)
-			}
-			const { VertexHandler } = require("./providers/vertex") as typeof import("./providers/vertex")
-			return new VertexHandler(options)
-		}
-		case "openai": {
-			const { OpenAiHandler } = require("./providers/openai") as typeof import("./providers/openai")
+		case "vertex":
+			return options.apiModelId?.startsWith("claude")
+				? new AnthropicVertexHandler(options)
+				: new VertexHandler(options)
+		case "openai":
 			return new OpenAiHandler(options)
-		}
-		case "ollama": {
-			const { NativeOllamaHandler } =
-				require("./providers/native-ollama") as typeof import("./providers/native-ollama")
+		case "ollama":
 			return new NativeOllamaHandler(options)
-		}
-		case "lmstudio": {
-			const { LmStudioHandler } = require("./providers/lm-studio") as typeof import("./providers/lm-studio")
+		case "lmstudio":
 			return new LmStudioHandler(options)
-		}
-		case "gemini": {
-			const { GeminiHandler } = require("./providers/gemini") as typeof import("./providers/gemini")
+		case "gemini":
 			return new GeminiHandler(options)
-		}
-		case "openai-codex": {
-			const { OpenAiCodexHandler } =
-				require("./providers/openai-codex") as typeof import("./providers/openai-codex")
+		case "openai-codex":
 			return new OpenAiCodexHandler(options)
-		}
-		case "openai-native": {
-			const { OpenAiNativeHandler } =
-				require("./providers/openai-native") as typeof import("./providers/openai-native")
+		case "openai-native":
 			return new OpenAiNativeHandler(options)
-		}
-		case "deepseek": {
-			const { DeepSeekHandler } = require("./providers/deepseek") as typeof import("./providers/deepseek")
+		case "deepseek":
 			return new DeepSeekHandler(options)
-		}
-		case "qwen-code": {
-			const { QwenCodeHandler } = require("./providers/qwen-code") as typeof import("./providers/qwen-code")
+		case "qwen-code":
 			return new QwenCodeHandler(options)
-		}
-		case "moonshot": {
-			const { MoonshotHandler } = require("./providers/moonshot") as typeof import("./providers/moonshot")
+		case "moonshot":
 			return new MoonshotHandler(options)
-		}
-		case "vscode-lm": {
-			const { VsCodeLmHandler } = require("./providers/vscode-lm") as typeof import("./providers/vscode-lm")
+		case "vscode-lm":
 			return new VsCodeLmHandler(options)
-		}
-		case "mistral": {
-			const { MistralHandler } = require("./providers/mistral") as typeof import("./providers/mistral")
+		case "mistral":
 			return new MistralHandler(options)
-		}
-		case "requesty": {
-			const { RequestyHandler } = require("./providers/requesty") as typeof import("./providers/requesty")
+		case "requesty":
 			return new RequestyHandler(options)
-		}
-		case "unbound": {
-			const { UnboundHandler } = require("./providers/unbound") as typeof import("./providers/unbound")
+		case "unbound":
 			return new UnboundHandler(options)
-		}
-		case "fake-ai": {
-			const { FakeAIHandler } = require("./providers/fake-ai") as typeof import("./providers/fake-ai")
+		case "fake-ai":
 			return new FakeAIHandler(options)
-		}
-		case "xai": {
-			const { XAIHandler } = require("./providers/xai") as typeof import("./providers/xai")
+		case "xai":
 			return new XAIHandler(options)
-		}
-		case "litellm": {
-			const { LiteLLMHandler } = require("./providers/lite-llm") as typeof import("./providers/lite-llm")
+		case "litellm":
 			return new LiteLLMHandler(options)
-		}
-		case "sambanova": {
-			const { SambaNovaHandler } = require("./providers/sambanova") as typeof import("./providers/sambanova")
+		case "sambanova":
 			return new SambaNovaHandler(options)
-		}
-		case "zai": {
-			const { ZAiHandler } = require("./providers/zai") as typeof import("./providers/zai")
+		case "zai":
 			return new ZAiHandler(options)
-		}
-		case "fireworks": {
-			const { FireworksHandler } = require("./providers/fireworks") as typeof import("./providers/fireworks")
+		case "fireworks":
 			return new FireworksHandler(options)
-		}
-		case "vercel-ai-gateway": {
-			const { VercelAiGatewayHandler } =
-				require("./providers/vercel-ai-gateway") as typeof import("./providers/vercel-ai-gateway")
+		case "vercel-ai-gateway":
 			return new VercelAiGatewayHandler(options)
-		}
-		case "minimax": {
-			const { MiniMaxHandler } = require("./providers/minimax") as typeof import("./providers/minimax")
+		case "minimax":
 			return new MiniMaxHandler(options)
-		}
-		case "baseten": {
-			const { BasetenHandler } = require("./providers/baseten") as typeof import("./providers/baseten")
+		case "baseten":
 			return new BasetenHandler(options)
-		}
-		case "poe": {
-			const { PoeHandler } = require("./providers/poe") as typeof import("./providers/poe")
+		case "poe":
 			return new PoeHandler(options)
-		}
-		default: {
-			const { AnthropicHandler } = require("./providers/anthropic") as typeof import("./providers/anthropic")
+		default:
 			return new AnthropicHandler(options)
-		}
 	}
 }

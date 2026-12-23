@@ -62,6 +62,33 @@ async function main() {
 	 */
 	const plugins = [
 		{
+			name: "lazyApiProviders",
+			setup(build) {
+				const apiIndexPath = path.resolve(srcDir, "api", "index.ts")
+				build.onLoad({ filter: /api[/\\]index\.ts$/ }, async (args) => {
+					if (path.resolve(args.path) !== apiIndexPath) {
+						return null
+					}
+					let contents = await fs.promises.readFile(args.path, "utf8")
+					const providerImports = new Map()
+					contents = contents.replace(
+						/^import\s+\{\s*(\w+)\s*\}\s+from\s+"(\.\/providers\/[^"]+)"\s*$/gm,
+						(_, symbol, spec) => {
+							providerImports.set(symbol, spec)
+							return ""
+						},
+					)
+					for (const [symbol, spec] of providerImports.entries()) {
+						contents = contents.replace(
+							new RegExp(`\\bnew\\s+${symbol}\\(`, "g"),
+							`new (require("${spec}").${symbol})(`,
+						)
+					}
+					return { contents, loader: "ts", resolveDir: path.dirname(args.path) }
+				})
+			},
+		},
+		{
 			name: "copyFiles",
 			setup(build) {
 				build.onEnd(() => {
