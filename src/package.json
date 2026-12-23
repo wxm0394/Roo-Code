@@ -341,11 +341,6 @@
 					"default": true,
 					"description": "%settings.enableCodeActions.description%"
 				},
-				"roo-cline.autoImportSettingsPath": {
-					"type": "string",
-					"default": "",
-					"description": "%settings.autoImportSettingsPath.description%"
-				},
 				"roo-cline.maximumIndexedFilesForFileSearch": {
 					"type": "number",
 					"default": 10000,

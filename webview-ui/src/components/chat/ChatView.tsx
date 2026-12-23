@@ -40,6 +40,7 @@ import ProfileViolationWarning from "./ProfileViolationWarning"
 import { CheckpointWarning } from "./CheckpointWarning"
 import { QueuedMessages } from "./QueuedMessages"
 import { WorktreeSelector } from "./WorktreeSelector"
+import { useEventCallback } from "@src/hooks/useEventCallback"
 import FileChangesPanel from "./FileChangesPanel"
 import { useScrollLifecycle } from "@src/hooks/useScrollLifecycle"
 
@@ -577,7 +578,7 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	 * @param text - The message text to send
 	 * @param images - Array of image data URLs to send with the message
 	 */
-	const handleSendMessage = useCallback(
+	const handleSendMessage = useEventCallback(
 		(text: string, images: string[]) => {
 			text = text.trim()
 
@@ -653,17 +654,9 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 				handleChatReset()
 			}
 		},
-		[
-			handleChatReset,
-			markFollowUpAsAnswered,
-			sendingDisabled,
-			isStreaming,
-			messageQueue.length,
-			apiConfiguration?.apiProvider,
-		], // messagesRef and clineAskRef are stable
 	)
 
-	const handleSetChatBoxMessage = useCallback(
+	const handleSetChatBoxMessage = useEventCallback(
 		(text: string, images: string[]) => {
 			// Avoid nested template literals by breaking down the logic
 			let newValue = text
@@ -675,7 +668,6 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 			setInputValue(newValue)
 			setSelectedImages([...selectedImages, ...images])
 		},
-		[inputValue, selectedImages],
 	)
 
 	const startNewTask = useCallback(() => {
@@ -690,7 +682,7 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	}, [setDidClickCancel])
 
 	// Handle enqueue button click from textarea
-	const handleEnqueueCurrentMessage = useCallback(() => {
+	const handleEnqueueCurrentMessage = useEventCallback(() => {
 		const text = inputValue.trim()
 		if (text || selectedImages.length > 0) {
 			vscode.postMessage({
@@ -701,12 +693,12 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 			setInputValue("")
 			setSelectedImages([])
 		}
-	}, [inputValue, selectedImages])
+	})
 
 	// This logic depends on the useEffect[messages] above to set clineAsk,
 	// after which buttons are shown and we then send an askResponse to the
 	// extension.
-	const handlePrimaryButtonClick = useCallback(
+	const handlePrimaryButtonClick = useEventCallback(
 		(text?: string, images?: string[]) => {
 			// Mark that user has responded
 			userRespondedRef.current = true
@@ -777,10 +769,9 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 			setPrimaryButtonText(undefined)
 			setSecondaryButtonText(undefined)
 		},
-		[clineAsk, startNewTask, currentTaskItem?.parentTaskId],
 	)
 
-	const handleSecondaryButtonClick = useCallback(
+	const handleSecondaryButtonClick = useEventCallback(
 		(text?: string, images?: string[]) => {
 			// Mark that user has responded
 			userRespondedRef.current = true
@@ -826,7 +817,6 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 			setClineAsk(undefined)
 			setEnableButtons(false)
 		},
-		[clineAsk, startNewTask, isStreaming, setDidClickCancel],
 	)
 
 	const { info: model } = useSelectedModel(apiConfiguration)

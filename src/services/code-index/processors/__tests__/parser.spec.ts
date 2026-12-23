@@ -30,6 +30,7 @@ const mockLanguageParser = {
 	js: {
 		parser: {
 			parse: vi.fn((content: string) => ({
+				delete: vi.fn(),
 				rootNode: {
 					text: content,
 					startPosition: { row: 0 },
@@ -57,6 +58,22 @@ describe("CodeParser", () => {
 	})
 
 	describe("parseFile", () => {
+		it("releases parsed trees after extracting code blocks", async () => {
+			await parser.parseFile("test.js", { content: "function example() { return 1 }" })
+			const tree = vi.mocked(mockLanguageParser.js.parser.parse).mock.results.at(-1)?.value
+			expect(tree?.delete).toHaveBeenCalledOnce()
+		})
+
+		it("releases the tree if query evaluation throws", async () => {
+			const failure = new Error("Invalid query")
+			mockLanguageParser.js.query.captures.mockImplementationOnce(() => {
+				throw failure
+			})
+
+			await expect(parser.parseFile("test.js", { content: "const value = 123" })).rejects.toThrow(failure)
+			expect(mockLanguageParser.js.parser.parse.mock.results.at(-1)?.value?.delete).toHaveBeenCalledOnce()
+		})
+
 		it("should return empty array for unsupported extensions", async () => {
 			const result = await parser.parseFile("test.unsupported")
 			expect(result).toEqual([])

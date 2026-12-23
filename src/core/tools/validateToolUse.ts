@@ -1,6 +1,5 @@
 import type { ToolName, ModeConfig, ExperimentId, GroupOptions, GroupEntry } from "@roo-code/types"
 import { toolNames as validToolNames } from "@roo-code/types"
-import { customToolRegistry } from "@roo-code/core"
 
 import { type Mode, FileRestrictionError, getModeBySlug, getGroupName } from "../../shared/modes"
 import { EXPERIMENT_IDS } from "../../shared/experiments"
@@ -17,9 +16,6 @@ export function isValidToolName(toolName: string, experiments?: Record<string, b
 		return true
 	}
 
-	if (experiments?.customTools && customToolRegistry.has(toolName)) {
-		return true
-	}
 
 	// Check if it's a dynamic MCP tool (mcp_serverName_toolName format).
 	if (toolName.startsWith("mcp_")) {
@@ -147,12 +143,6 @@ export function isToolAllowedForMode(
 
 	// Always allow these tools (unless explicitly disabled above)
 	if (ALWAYS_AVAILABLE_TOOLS.includes(tool as any)) {
-		return true
-	}
-
-	// For now, allow all custom tools in any mode.
-	// As a follow-up we should expand the custom tool definition to include mode restrictions.
-	if (experiments?.customTools && customToolRegistry.has(tool)) {
 		return true
 	}
 
