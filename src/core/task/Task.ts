@@ -91,6 +91,7 @@ import { getTaskDirectoryPath } from "../../utils/storage"
 import { formatResponse } from "../prompts/responses"
 import { SYSTEM_PROMPT } from "../prompts/system"
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
+import { McpToolSelection } from "./mcpToolSelection"
 
 // core modules
 import { ToolRepetitionDetector } from "../tools/ToolRepetitionDetector"
@@ -263,6 +264,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	private readonly globalStoragePath: string
 	abort: boolean = false
 	currentRequestAbortController?: AbortController
+	private readonly mcpToolSelection = new McpToolSelection()
 	skipPrevResponseIdOnce: boolean = false
 
 	// TaskStatus
@@ -1034,7 +1036,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// so rewind/edit behavior can still reference original message boundaries.
 
 	async overwriteApiConversationHistory(newHistory: ApiMessage[]) {
+		const previousLength = this.apiConversationHistory.length
+		const previousSummaryCount = this.apiConversationHistory.filter((msg) => msg.isSummary).length
+		const nextSummaryCount = newHistory.filter((msg) => msg.isSummary).length
 		this.apiConversationHistory = newHistory
+		if (nextSummaryCount > previousSummaryCount) {
+			this.mcpToolSelection.reset()
+		} else {
+			this.mcpToolSelection.replaceHistory(previousLength, newHistory.length)
+		}
 		await this.saveApiConversationHistory()
 	}
 
@@ -4166,6 +4176,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				disabledTools: state?.disabledTools,
 				modelInfo,
 				includeAllToolsWithRestrictions: supportsAllowedFunctionNames,
+				mcpToolSelection: this.mcpToolSelection,
+				taskText: this.metadata.task,
+				apiConversationHistory: this.apiConversationHistory,
 			})
 			allTools = toolsResult.tools
 			allowedFunctionNames = toolsResult.allowedFunctionNames
@@ -4193,6 +4206,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// Create an AbortController to allow cancelling the request mid-stream
 		this.currentRequestAbortController = new AbortController()
 		const abortSignal = this.currentRequestAbortController.signal
+		metadata.abortSignal = abortSignal
 		// Reset the flag after using it
 		this.skipPrevResponseIdOnce = false
 

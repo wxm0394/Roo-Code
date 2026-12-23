@@ -16,6 +16,7 @@ import { convertToZAiFormat } from "../transform/zai-format"
 
 import type { ApiHandlerCreateMessageMetadata } from "../index"
 import { BaseOpenAiCompatibleProvider } from "./base-openai-compatible-provider"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 
 // Custom interface for Z.ai params to support thinking mode
 type ZAiChatCompletionParams = OpenAI.Chat.ChatCompletionCreateParamsStreaming & {
@@ -106,6 +107,9 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 			parallel_tool_calls: metadata?.parallelToolCalls ?? true,
 		}
 
-		return this.client.chat.completions.create(params)
+		const sdkOptions = buildOpenAiRequestOptions(metadata)
+		return sdkOptions
+			? this.client.chat.completions.create(params, sdkOptions)
+			: this.client.chat.completions.create(params)
 	}
 }

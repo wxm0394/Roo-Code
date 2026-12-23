@@ -17,6 +17,7 @@ import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from ".
 import { getModelsFromCache } from "./fetchers/modelCache"
 import { getApiRequestTimeout } from "./utils/timeout-config"
 import { handleOpenAIError } from "./utils/openai-error-handler"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 
 export class LmStudioHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
@@ -99,7 +100,10 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 
 			let results
 			try {
-				results = await this.client.chat.completions.create(params)
+				const sdkOptions = buildOpenAiRequestOptions(metadata)
+				results = sdkOptions
+					? await this.client.chat.completions.create(params, sdkOptions)
+					: await this.client.chat.completions.create(params)
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
 			}

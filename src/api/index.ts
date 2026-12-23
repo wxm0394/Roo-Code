@@ -87,6 +87,10 @@ export interface ApiHandlerCreateMessageMetadata {
 	 * Only applies to providers that support function calling restrictions (e.g., Gemini).
 	 */
 	allowedFunctionNames?: string[]
+	/** Optional caller-owned AbortSignal to cancel the underlying SDK HTTP request. */
+	abortSignal?: AbortSignal
+	/** Positive per-request SDK deadline override, in milliseconds. */
+	timeoutMs?: number
 }
 
 export interface ApiHandler {

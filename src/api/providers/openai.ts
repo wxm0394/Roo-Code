@@ -23,6 +23,7 @@ import { DEFAULT_HEADERS } from "./constants"
 import { BaseProvider } from "./base-provider"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { getApiRequestTimeout } from "./utils/timeout-config"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 import { handleOpenAIError } from "./utils/openai-error-handler"
 
 // TODO: Rename this to OpenAICompatibleHandler. Also, I think the
@@ -171,7 +172,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			try {
 				stream = await this.client.chat.completions.create(
 					requestOptions,
-					isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					buildOpenAiRequestOptions(
+						metadata,
+						isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					),
 				)
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
@@ -239,7 +243,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			try {
 				response = await this.client.chat.completions.create(
 					requestOptions,
-					this._isAzureAiInference(modelUrl) ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					buildOpenAiRequestOptions(
+						metadata,
+						this._isAzureAiInference(modelUrl) ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					),
 				)
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
@@ -366,7 +373,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			try {
 				stream = await this.client.chat.completions.create(
 					requestOptions,
-					methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					buildOpenAiRequestOptions(
+						metadata,
+						methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					),
 				)
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
@@ -400,7 +410,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			try {
 				response = await this.client.chat.completions.create(
 					requestOptions,
-					methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					buildOpenAiRequestOptions(
+						metadata,
+						methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+					),
 				)
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
