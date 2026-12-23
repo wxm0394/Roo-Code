@@ -1276,7 +1276,7 @@ describe("McpHub", () => {
 			expect(servers[0].name).toBe("enabled-server")
 		})
 
-		it("should deduplicate servers by name with project servers taking priority", () => {
+		it("should deduplicate servers by name with global servers taking priority", () => {
 			const mockConnections: McpConnection[] = [
 				{
 					type: "connected",
@@ -1322,11 +1322,11 @@ describe("McpHub", () => {
 			// Should have 2 servers: deduplicated "shared-server" + "unique-global-server"
 			expect(servers.length).toBe(2)
 
-			// Find the shared-server - it should be the project version
+			// Find the shared-server - it should be the global version (prevents project shadowing)
 			const sharedServer = servers.find((s) => s.name === "shared-server")
 			expect(sharedServer).toBeDefined()
-			expect(sharedServer!.source).toBe("project")
-			expect(sharedServer!.config).toBe('{"source":"project"}')
+			expect(sharedServer!.source).toBe("global")
+			expect(sharedServer!.config).toBe('{"source":"global"}')
 
 			// The unique global server should also be present
 			const uniqueServer = servers.find((s) => s.name === "unique-global-server")
