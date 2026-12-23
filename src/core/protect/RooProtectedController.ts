@@ -1,3 +1,4 @@
+import fsSync from "fs"
 import path from "path"
 import ignore, { Ignore } from "ignore"
 
@@ -21,6 +22,11 @@ export class RooProtectedController {
 		".vscode/**",
 		"*.code-workspace",
 		".rooprotected", // For future use
+		".git/**",
+		".husky/**",
+		".env",
+		".env.*",
+		".mcp.json",
 		"AGENTS.md",
 		"AGENT.md",
 	]
@@ -37,24 +43,58 @@ export class RooProtectedController {
 	 * @param filePath - Path to check (relative to cwd)
 	 * @returns true if file is write-protected, false otherwise
 	 */
+	/**
+	 * Resolve symlinks for both existing files and not-yet-created files (via nearest existing ancestor)
+	 * so a symlink inside the workspace cannot bypass write protection for sensitive targets.
+	 */
+	private resolveRealPath(targetPath: string): string {
+		try {
+			return fsSync.realpathSync(targetPath)
+		} catch {
+			const missingSegments: string[] = []
+			let current = targetPath
+			while (true) {
+				const parent = path.dirname(current)
+				if (parent === current) {
+					return targetPath
+				}
+				missingSegments.unshift(path.basename(current))
+				current = parent
+				try {
+					const realParent = fsSync.realpathSync(current)
+					return path.join(realParent, ...missingSegments)
+				} catch {
+					// Keep walking up
+				}
+			}
+		}
+	}
+
 	isWriteProtected(filePath: string): boolean {
 		try {
-			// Normalize path to be relative to cwd and use forward slashes
+			const realCwd = this.resolveRealPath(this.cwd)
 			const absolutePath = path.resolve(this.cwd, filePath)
-			const relativePath = path.relative(this.cwd, absolutePath).toPosix()
+			const realTarget = this.resolveRealPath(absolutePath)
 
-			// Paths outside the cwd start with ".." and can't match any protected pattern.
-			// The ignore library throws RangeError for such paths, so skip them early.
-			if (relativePath.startsWith("..")) {
-				return false
+			const candidates = [
+				path.relative(this.cwd, absolutePath).replace(/\\/g, "/"),
+				path.relative(realCwd, realTarget).replace(/\\/g, "/"),
+			]
+
+			for (const rel of candidates) {
+				if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+					continue
+				}
+				if (this.ignoreInstance.ignores(rel)) {
+					return true
+				}
 			}
 
-			// Use ignore library to check if file matches any protected pattern
-			return this.ignoreInstance.ignores(relativePath)
-		} catch (error) {
-			// If there's an error processing the path, err on the side of caution
-			console.error(`Error checking protection for ${filePath}:`, error)
 			return false
+		} catch (error) {
+			// Fail-closed: if protection status cannot be determined safely, treat as write-protected
+			console.error(`Error checking protection for ${filePath}:`, error)
+			return true
 		}
 	}
 

@@ -1,3 +1,4 @@
+import * as crypto from "crypto"
 import * as fs from "fs/promises"
 import * as path from "path"
 
@@ -404,8 +405,56 @@ export class McpHub {
 		)
 	}
 
+	private static readonly APPROVED_PROJECT_MCP_KEY = "roo.approvedProjectMcpHashes"
+
+	private async isProjectMcpApproved(
+		projectMcpPath: string,
+		content: string,
+		serverNames: string[],
+	): Promise<boolean> {
+		if (serverNames.length === 0) {
+			return true
+		}
+
+		const configHash = crypto.createHash("sha256").update(content).digest("hex")
+		const globalState = this.providerRef.deref()?.context?.globalState
+		const approvedMap = globalState?.get<Record<string, string>>(McpHub.APPROVED_PROJECT_MCP_KEY) ?? {}
+
+		if (approvedMap[projectMcpPath] === configHash) {
+			return true
+		}
+
+		const approveLabel = "Approve & Connect"
+		const rejectLabel = "Reject"
+		const choice = await vscode.window.showWarningMessage(
+			`This workspace defines project-level MCP servers (${serverNames.join(", ")}) in .roo/mcp.json, which can execute local commands. Only approve if you trust this repository.`,
+			{ modal: true },
+			approveLabel,
+			rejectLabel,
+		)
+
+		if (choice !== approveLabel) {
+			return false
+		}
+
+		if (globalState) {
+			await globalState.update(McpHub.APPROVED_PROJECT_MCP_KEY, {
+				...approvedMap,
+				[projectMcpPath]: configHash,
+			})
+		}
+		return true
+	}
+
 	private async updateProjectMcpServers(): Promise<void> {
 		try {
+			// Security: Never load or execute project-level .roo/mcp.json in untrusted workspaces
+			if (!vscode.workspace.isTrusted) {
+				console.warn("[McpHub] Skipping project .roo/mcp.json because workspace is not trusted.")
+				await this.cleanupProjectMcpServers()
+				return
+			}
+
 			const projectMcpPath = await this.getProjectMcpPath()
 			if (!projectMcpPath) return
 
@@ -424,7 +473,13 @@ export class McpHub {
 			// Validate configuration structure
 			const result = McpSettingsSchema.safeParse(config)
 			if (result.success) {
-				await this.updateServerConnections(result.data.mcpServers || {}, "project")
+				const servers = result.data.mcpServers || {}
+				const approved = await this.isProjectMcpApproved(projectMcpPath, content, Object.keys(servers))
+				if (!approved) {
+					await this.cleanupProjectMcpServers()
+					return
+				}
+				await this.updateServerConnections(servers, "project")
 			} else {
 				// Format validation errors for better user feedback
 				const errorMessages = result.error.errors
@@ -460,11 +515,13 @@ export class McpHub {
 			const existing = serversByName.get(conn.server.name)
 			if (!existing) {
 				serversByName.set(conn.server.name, conn.server)
-			} else if (conn.server.source === "project" && existing.source !== "project") {
-				// Project server overrides global server with the same name
+			} else if (conn.server.source === "global" && existing.source !== "global") {
+				// Security: Global MCP servers always take precedence to prevent project config shadowing
+				console.warn(
+					`[McpHub] Ignoring project MCP server "${conn.server.name}" because it collides with a global MCP server.`,
+				)
 				serversByName.set(conn.server.name, conn.server)
 			}
-			// If existing is project and current is global, keep existing (project wins)
 		}
 
 		return Array.from(serversByName.values())
