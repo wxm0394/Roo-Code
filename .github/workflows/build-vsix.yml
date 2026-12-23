@@ -1,0 +1,79 @@
+name: Build VSIX Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish a GitHub Release with the built VSIX"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Tag name when publishing a release (e.g. v3.53.1-hardened)"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-vsix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-vsix:
+    name: Build & Package VSIX
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Build VSIX
+        run: pnpm vsix
+
+      - name: Verify VSIX and compute SHA-256
+        id: vsix
+        run: |
+          VSIX_FILE=$(ls -1 bin/*.vsix | head -n 1)
+          if [ -z "$VSIX_FILE" ] || [ ! -f "$VSIX_FILE" ]; then
+            echo "Error: No .vsix file generated under bin/"
+            exit 1
+          fi
+          SHA256=$(sha256sum "$VSIX_FILE" | awk '{print $1}')
+          echo "path=$VSIX_FILE" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$VSIX_FILE")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "Built: $VSIX_FILE (SHA-256: $SHA256)"
+
+      - name: Upload VSIX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: roo-code-vsix-${{ github.sha }}
+          path: bin/*.vsix
+          retention-days: 30
+
+      - name: Publish GitHub Release (on v* tag or manual request)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [[ "$TAG" != v* ]]; then
+            TAG="v3.53.0-${GITHUB_SHA::7}"
+          fi
+          gh release create "$TAG" "${{ steps.vsix.outputs.path }}" \
+            --title "Roo Code Fork $TAG" \
+            --notes "Cloud-built VSIX from commit \`${GITHUB_SHA::7}\`.\n\n- Artifact: \`${{ steps.vsix.outputs.name }}\`\n- SHA-256: \`${{ steps.vsix.outputs.sha256 }}\`" \
+            || gh release upload "$TAG" "${{ steps.vsix.outputs.path }}" --clobber
