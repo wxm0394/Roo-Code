@@ -14,6 +14,7 @@ import { BaseProvider } from "./base-provider"
 import { handleOpenAIError } from "./utils/openai-error-handler"
 import { calculateApiCostOpenAI } from "../../shared/cost"
 import { getApiRequestTimeout } from "./utils/timeout-config"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 
 type BaseOpenAiCompatibleProviderOptions<ModelName extends string> = ApiHandlerOptions & {
 	providerName: string
@@ -104,7 +105,8 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		}
 
 		try {
-			return this.client.chat.completions.create(params, requestOptions)
+			const effectiveOptions = buildOpenAiRequestOptions(metadata, requestOptions)
+			return this.client.chat.completions.create(params, effectiveOptions)
 		} catch (error) {
 			throw handleOpenAIError(error, this.providerName)
 		}

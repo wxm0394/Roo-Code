@@ -4,7 +4,8 @@ import type OpenAI from "openai"
 import type { ProviderSettings, ModeConfig, ModelInfo } from "@roo-code/types"
 
 import type { ClineProvider } from "../webview/ClineProvider"
-import { getRooDirectoriesForCwd } from "../../services/roo-config/index.js"
+import type { ApiMessage } from "../task-persistence/apiMessages"
+import type { McpToolSelection } from "./mcpToolSelection"
 
 import { getNativeTools, getMcpServerTools } from "../prompts/tools/native-tools"
 import {
@@ -29,6 +30,9 @@ interface BuildToolsOptions {
 	 * to pass all tool definitions while restricting callable tools.
 	 */
 	includeAllToolsWithRestrictions?: boolean
+	mcpToolSelection?: McpToolSelection
+	taskText?: string
+	apiConversationHistory?: ApiMessage[]
 }
 
 interface BuildToolsResult {
@@ -88,6 +92,9 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		disabledTools,
 		modelInfo,
 		includeAllToolsWithRestrictions,
+		mcpToolSelection,
+		taskText,
+		apiConversationHistory,
 	} = options
 
 	const mcpHub = provider.getMcpHub()
@@ -122,9 +129,12 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		mcpHub,
 	)
 
-	// Filter MCP tools based on mode restrictions.
+	// Filter MCP tools based on mode restrictions, then apply BM25 dynamic gating for large catalogs.
 	const mcpTools = getMcpServerTools(mcpHub)
-	const filteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, experiments)
+	const modeFilteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, experiments)
+	const filteredMcpTools = mcpToolSelection
+		? mcpToolSelection.selectTools(modeFilteredMcpTools, taskText ?? "", apiConversationHistory ?? [])
+		: modeFilteredMcpTools
 
 	// Custom tools (.roo/tools) are disabled for security (arbitrary Node.js execution); use MCP servers instead.
 	const nativeCustomTools: OpenAI.Chat.ChatCompletionFunctionTool[] = []

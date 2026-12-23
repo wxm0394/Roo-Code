@@ -13,6 +13,7 @@ import { sanitizeOpenAiCallId } from "../../utils/tool-id"
 
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { RouterProvider } from "./router-provider"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 
 /**
  * LiteLLM provider handler
@@ -223,7 +224,11 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		}
 
 		try {
-			const { data: completion } = await this.client.chat.completions.create(requestOptions).withResponse()
+			const sdkOptions = buildOpenAiRequestOptions(metadata)
+			const { data: completion } = await (sdkOptions
+				? this.client.chat.completions.create(requestOptions, sdkOptions)
+				: this.client.chat.completions.create(requestOptions)
+			).withResponse()
 
 			let lastUsage
 

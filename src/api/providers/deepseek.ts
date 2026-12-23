@@ -15,6 +15,7 @@ import { getModelParams } from "../transform/model-params"
 import { convertToR1Format } from "../transform/r1-format"
 
 import { OpenAiHandler } from "./openai"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 import type { ApiHandlerCreateMessageMetadata } from "../index"
 
 // Custom interface for DeepSeek params to support thinking mode
@@ -91,7 +92,10 @@ export class DeepSeekHandler extends OpenAiHandler {
 		try {
 			stream = await this.client.chat.completions.create(
 				requestOptions,
-				isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+				buildOpenAiRequestOptions(
+					metadata,
+					isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
+				),
 			)
 		} catch (error) {
 			const { handleOpenAIError } = await import("./utils/openai-error-handler")

@@ -14,6 +14,7 @@ import { convertToOpenAiMessages } from "../transform/openai-format"
 import { ApiStream } from "../transform/stream"
 
 import { BaseProvider } from "./base-provider"
+import { buildOpenAiRequestOptions } from "./utils/abort-signal"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 
 const QWEN_OAUTH_BASE_URL = "https://chat.qwen.ai"
@@ -237,7 +238,12 @@ export class QwenCodeHandler extends BaseProvider implements SingleCompletionHan
 			parallel_tool_calls: metadata?.parallelToolCalls ?? true,
 		}
 
-		const stream = await this.callApiWithRetry(() => client.chat.completions.create(requestOptions))
+		const sdkOptions = buildOpenAiRequestOptions(metadata)
+		const stream = await this.callApiWithRetry(() =>
+			sdkOptions
+				? client.chat.completions.create(requestOptions, sdkOptions)
+				: client.chat.completions.create(requestOptions),
+		)
 
 		let fullContent = ""
 

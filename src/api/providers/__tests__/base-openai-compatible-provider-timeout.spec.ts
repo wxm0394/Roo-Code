@@ -13,6 +13,7 @@ import { getApiRequestTimeout } from "../utils/timeout-config"
 
 // Mock OpenAI and capture constructor calls
 const mockOpenAIConstructor = vitest.fn()
+const mockCreate = vitest.fn()
 
 vitest.mock("openai", () => {
 	return {
@@ -22,7 +23,7 @@ vitest.mock("openai", () => {
 			return {
 				chat: {
 					completions: {
-						create: vitest.fn(),
+						create: mockCreate,
 					},
 				},
 			}
@@ -57,6 +58,32 @@ class TestOpenAiCompatibleProvider extends BaseOpenAiCompatibleProvider<"test-mo
 describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	beforeEach(() => {
 		vitest.clearAllMocks()
+	})
+
+	it.each([undefined, 0, Number.NaN])("keeps the SDK timeout untouched for %s", async (timeoutMs) => {
+		const provider = new TestOpenAiCompatibleProvider("test-key")
+		const signal = new AbortController().signal
+		await provider["createStream"]("system", [], { taskId: "task", timeoutMs, abortSignal: signal })
+
+		expect(mockCreate.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ signal }))
+		expect(mockCreate.mock.calls.at(-1)?.[1]).not.toHaveProperty("timeout")
+
+		await provider["createStream"]("system", [], { taskId: "task", timeoutMs })
+		expect(mockCreate.mock.calls.at(-1)?.[1]).toBeUndefined()
+	})
+
+	it("passes the caller-owned deadline and cancellation signal through to the SDK", async () => {
+		const provider = new TestOpenAiCompatibleProvider("test-key")
+		const controller = new AbortController()
+		await provider["createStream"]("system", [], {
+			taskId: "task",
+			timeoutMs: 86_400_000,
+			abortSignal: controller.signal,
+		})
+		expect(mockCreate).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ timeout: 86_400_000, signal: controller.signal }),
+		)
 	})
 
 	it("should call getApiRequestTimeout when creating the provider", () => {
