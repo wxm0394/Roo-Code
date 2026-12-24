@@ -280,4 +280,18 @@ describe("handleOpenAIError (backward compatibility)", () => {
 		expect(result.message).toBe("OpenRouter completion error: Authentication failed")
 		expect((result as any).status).toBe(401)
 	})
+
+	it("should preserve Switchyard 503 error type, code, and Retry-After header", () => {
+		const error = new Error("没有可用或健康的候选模型。") as any
+		error.status = 503
+		error.error = { type: "no_healthy_route", code: "no_route_available" }
+		error.headers = new Headers({ "Retry-After": "15" })
+
+		const result = handleOpenAIError(error, "OpenAI") as any
+
+		expect(result.status).toBe(503)
+		expect(result.code).toBe("no_route_available")
+		expect(result.errorType).toBe("no_healthy_route")
+		expect(result.retryAfterSeconds).toBe(15)
+	})
 })

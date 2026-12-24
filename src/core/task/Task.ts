@@ -91,6 +91,7 @@ import { getTaskDirectoryPath } from "../../utils/storage"
 import { formatResponse } from "../prompts/responses"
 import { SYSTEM_PROMPT } from "../prompts/system"
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
+import { computeBackoffDelaySeconds, extractRetryAfterFromError, isTransientApiError } from "../../api/providers/utils/retry-policy"
 import { McpToolSelection } from "./mcpToolSelection"
 
 // core modules
@@ -131,6 +132,7 @@ import { validateAndFixToolResultIds } from "./validateToolResultIds"
 import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 
 const MAX_EXPONENTIAL_BACKOFF_SECONDS = 600 // 10 minutes
+const MAX_TRANSIENT_AUTO_RETRIES = 5
 const DEFAULT_USAGE_COLLECTION_TIMEOUT_MS = 5000 // 5 seconds
 const FORCED_CONTEXT_REDUCTION_PERCENT = 75 // Keep 75% of context (remove 25%) on context window errors
 const MAX_CONTEXT_WINDOW_RETRIES = 3 // Maximum retries for context window errors
@@ -3212,9 +3214,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								`[Task#${this.taskId}.${this.instanceId}] Stream failed, will retry: ${streamingFailedMessage}`,
 							)
 
-							// Apply exponential backoff similar to first-chunk errors when auto-resubmit is enabled
+							// Apply exponential backoff for auto-resubmit or transient upstream/gateway errors (503/502/429)
 							const stateForBackoff = await this.providerRef.deref()?.getState()
-							if (stateForBackoff?.autoApprovalEnabled) {
+							if (stateForBackoff?.autoApprovalEnabled || isTransientApiError(error)) {
 								await this.backoffAndAnnounce(currentItem.retryAttempt ?? 0, error)
 
 								// Check if task was aborted during the backoff
@@ -4261,8 +4263,19 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				return
 			}
 
+			// Never auto-retry when the user explicitly cancelled the request.
+			if (this.abort) {
+				throw error
+			}
+
+			// Auto-retry transient upstream/gateway failures (e.g. 503/502/504/529/429) up to
+			// MAX_TRANSIENT_AUTO_RETRIES even when autoApprovalEnabled is off, falling back to
+			// the manual api_req_failed prompt if the upstream remains unavailable.
+			const shouldAutoRetry =
+				autoApprovalEnabled || (isTransientApiError(error) && retryAttempt < MAX_TRANSIENT_AUTO_RETRIES)
+
 			// note that this api_req_failed ask is unique in that we only present this option if the api hasn't streamed any content yet (ie it fails on the first chunk due), as it would allow them to hit a retry button. However if the api failed mid-stream, it could be in any arbitrary state where some tools may have executed, so that error is handled differently and requires cancelling the task entirely.
-			if (autoApprovalEnabled) {
+			if (shouldAutoRetry) {
 				// Apply shared exponential backoff and countdown UX
 				await this.backoffAndAnnounce(retryAttempt, error)
 
@@ -4317,11 +4330,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			const state = await this.providerRef.deref()?.getState()
 			const baseDelay = state?.requestDelaySeconds || 5
 
-			let exponentialDelay = Math.min(
-				Math.ceil(baseDelay * Math.pow(2, retryAttempt)),
-				MAX_EXPONENTIAL_BACKOFF_SECONDS,
-			)
-
 			// Respect provider rate limit window
 			let rateLimitDelay = 0
 			const rateLimit = (state?.apiConfiguration ?? this.apiConfiguration)?.rateLimitSeconds || 0
@@ -4330,18 +4338,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				rateLimitDelay = Math.ceil(Math.min(rateLimit, Math.max(0, rateLimit * 1000 - elapsed) / 1000))
 			}
 
-			// Prefer RetryInfo on 429 if present
-			if (error?.status === 429) {
-				const retryInfo = error?.errorDetails?.find(
-					(d: any) => d["@type"] === "type.googleapis.com/google.rpc.RetryInfo",
-				)
-				const match = retryInfo?.retryDelay?.match?.(/^(\d+)s$/)
-				if (match) {
-					exponentialDelay = Number(match[1]) + 1
-				}
-			}
-
-			const finalDelay = Math.max(exponentialDelay, rateLimitDelay)
+			const finalDelay = computeBackoffDelaySeconds({
+				retryAttempt,
+				baseDelaySeconds: baseDelay,
+				isTransient: isTransientApiError(error),
+				retryAfterSeconds: extractRetryAfterFromError(error),
+				rateLimitDelaySeconds: rateLimitDelay,
+				maxDelaySeconds: MAX_EXPONENTIAL_BACKOFF_SECONDS,
+			})
 			if (finalDelay <= 0) {
 				return
 			}
