@@ -10,6 +10,7 @@
  */
 
 import i18n from "../../../i18n/setup"
+import { parseRetryAfterSeconds } from "./retry-policy"
 
 /**
  * Handles API provider errors and transforms them into user-friendly messages
@@ -75,14 +76,24 @@ export function handleProviderError(
 		// Preserve HTTP status and structured details for retry/backoff + UI
 		// These fields are used by Task.backoffAndAnnounce() and ChatRow/ErrorRow
 		// to provide status-aware error messages and handling
-		if (anyErr.status !== undefined) {
-			;(wrapped as any).status = anyErr.status
+		const status = anyErr.status ?? anyErr.error?.status
+		if (status !== undefined) {
+			;(wrapped as any).status = status
 		}
 		if (anyErr.errorDetails !== undefined) {
 			;(wrapped as any).errorDetails = anyErr.errorDetails
 		}
-		if (anyErr.code !== undefined) {
-			;(wrapped as any).code = anyErr.code
+		const code = anyErr.code ?? anyErr.error?.code
+		if (code !== undefined) {
+			;(wrapped as any).code = code
+		}
+		const errorType = anyErr.type ?? anyErr.error?.type
+		if (errorType !== undefined) {
+			;(wrapped as any).errorType = errorType
+		}
+		const retryAfterSeconds = parseRetryAfterSeconds(anyErr.headers)
+		if (retryAfterSeconds !== undefined) {
+			;(wrapped as any).retryAfterSeconds = retryAfterSeconds
 		}
 		// Preserve AWS-specific metadata if present (for Bedrock)
 		if (anyErr.$metadata !== undefined) {

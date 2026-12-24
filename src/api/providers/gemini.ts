@@ -16,6 +16,7 @@ import type { ApiHandlerOptions } from "../../shared/api"
 
 import { convertAnthropicMessageToGemini } from "../transform/gemini-format"
 import { t } from "i18next"
+import { parseRetryAfterSeconds } from "./utils/retry-policy"
 import type { ApiStream, GroundingSource } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 
@@ -327,10 +328,15 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 				}
 			}
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error)
-
 			if (error instanceof Error) {
-				throw new Error(t("common:errors.gemini.generate_stream", { error: error.message }))
+				const wrapped = new Error(t("common:errors.gemini.generate_stream", { error: error.message })) as any
+				const anyErr = error as any
+				if (anyErr.status !== undefined) wrapped.status = anyErr.status
+				if (anyErr.errorDetails !== undefined) wrapped.errorDetails = anyErr.errorDetails
+				if (anyErr.code !== undefined) wrapped.code = anyErr.code
+				const retryAfterSeconds = parseRetryAfterSeconds(anyErr.headers)
+				if (retryAfterSeconds !== undefined) wrapped.retryAfterSeconds = retryAfterSeconds
+				throw wrapped
 			}
 
 			throw error
@@ -434,10 +440,15 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 
 			return text
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error)
-
 			if (error instanceof Error) {
-				throw new Error(t("common:errors.gemini.generate_complete_prompt", { error: error.message }))
+				const wrapped = new Error(t("common:errors.gemini.generate_complete_prompt", { error: error.message })) as any
+				const anyErr = error as any
+				if (anyErr.status !== undefined) wrapped.status = anyErr.status
+				if (anyErr.errorDetails !== undefined) wrapped.errorDetails = anyErr.errorDetails
+				if (anyErr.code !== undefined) wrapped.code = anyErr.code
+				const retryAfterSeconds = parseRetryAfterSeconds(anyErr.headers)
+				if (retryAfterSeconds !== undefined) wrapped.retryAfterSeconds = retryAfterSeconds
+				throw wrapped
 			}
 
 			throw error
