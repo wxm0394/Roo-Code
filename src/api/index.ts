@@ -91,6 +91,8 @@ export interface ApiHandlerCreateMessageMetadata {
 	abortSignal?: AbortSignal
 	/** Positive per-request SDK deadline override, in milliseconds. */
 	timeoutMs?: number
+	/** Retry attempt counter (> 0 hints providers to avoid reusing stale keep-alive sockets). */
+	retryAttempt?: number
 }
 
 export interface ApiHandler {

@@ -4192,6 +4192,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			mode: mode,
 			taskId: this.taskId,
 			suppressPreviousResponseId: this.skipPrevResponseIdOnce,
+			...(retryAttempt > 0 ? { retryAttempt } : {}),
 			// Include tools whenever they are present.
 			...(shouldIncludeTools
 				? {
@@ -4342,6 +4343,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				retryAttempt,
 				baseDelaySeconds: baseDelay,
 				isTransient: isTransientApiError(error),
+				statusCode: typeof error?.status === "number" ? error.status : undefined,
 				retryAfterSeconds: extractRetryAfterFromError(error),
 				rateLimitDelaySeconds: rateLimitDelay,
 				maxDelaySeconds: MAX_EXPONENTIAL_BACKOFF_SECONDS,

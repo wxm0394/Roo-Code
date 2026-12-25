@@ -4,6 +4,7 @@ const DEFAULT_MAX_BACKOFF_SECONDS = 600
 const DEFAULT_JITTER_RATIO = 0.25
 
 const TRANSIENT_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504, 520, 522, 524, 529])
+const FAST_RETRY_GATEWAY_STATUSES = new Set([502, 504, 520, 522, 524])
 const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 402, 403, 404, 405, 410, 413, 415, 422])
 
 const TRANSIENT_ERROR_CODES = new Set([
@@ -18,13 +19,16 @@ const TRANSIENT_ERROR_CODES = new Set([
 	"bad_gateway",
 	"gateway_timeout",
 	"upstream_timeout",
+	"upstream_reset",
 	"temporarily_unavailable",
-	// Node / undici network codes
+	// Node / undici network & stream codes
 	"econnreset",
+	"econnaborted",
 	"etimedout",
 	"econnrefused",
 	"epipe",
 	"eai_again",
+	"err_stream_premature_close",
 	"und_err_connect_timeout",
 	"und_err_headers_timeout",
 	"und_err_body_timeout",
@@ -32,7 +36,35 @@ const TRANSIENT_ERROR_CODES = new Set([
 ])
 
 const TRANSIENT_MESSAGE_PATTERN =
-	/\b(?:502|503|504|529)\b|service unavailable|overloaded|temporarily unavailable|bad gateway|gateway timeout|no_healthy_route|no_route_available|没有可用或健康的候选模型|socket hang up|fetch failed|econnreset|etimedout|connection reset|upstream.*(?:timeout|unavailable|error)/i
+	/\b(?:502|503|504|520|522|524|529)\b|service unavailable|overloaded|temporarily unavailable|bad gateway|gateway timeout|no_healthy_route|no_route_available|没有可用或健康的候选模型|socket hang up|fetch failed|econnreset|econnaborted|etimedout|connection reset|other side closed|premature close|unexpected end of|reply ended before it was complete|did not stream|upstream.*(?:timeout|unavailable|error)/i
+
+const HTML_ERROR_PAGE_PATTERN = /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i
+const HTML_TITLE_PATTERN = /<title[^>]*>([^<]{1,120})<\/title>/i
+const GATEWAY_STATUS_IN_TEXT_PATTERN = /\b(500|502|503|504|520|522|524|529)\b/
+
+/**
+ * Detect raw HTML error pages returned by reverse proxies (Nginx, Cloudflare,
+ * Caddy, Envoy, etc.) on 502/503/504 responses, extract any HTTP status code,
+ * and collapse the HTML dump into a concise single-line message.
+ */
+export function sanitizeGatewayErrorMessage(message: string): { message: string; inferredStatus?: number } {
+	if (!message || !HTML_ERROR_PAGE_PATTERN.test(message)) {
+		return { message }
+	}
+
+	const titleMatch = message.match(HTML_TITLE_PATTERN)
+	const title = titleMatch?.[1]?.replace(/\s+/g, " ").trim()
+	const statusMatch = (title ?? message).match(GATEWAY_STATUS_IN_TEXT_PATTERN)
+	const inferredStatus = statusMatch ? Number(statusMatch[1]) : undefined
+
+	const summary = title
+		? `${title} (upstream gateway returned HTML error page)`
+		: inferredStatus
+			? `${inferredStatus} Gateway Error (upstream gateway returned HTML error page)`
+			: "Upstream gateway returned HTML error page"
+
+	return { message: summary, inferredStatus }
+}
 
 function readHeader(headers: unknown, name: string): string | undefined {
 	if (!headers || typeof headers !== "object") {
@@ -115,7 +147,11 @@ export function extractRetryAfterFromError(error: unknown, nowMs: number = Date.
 
 	const anyErr = error as Record<string, any>
 
-	if (typeof anyErr.retryAfterSeconds === "number" && Number.isFinite(anyErr.retryAfterSeconds) && anyErr.retryAfterSeconds > 0) {
+	if (
+		typeof anyErr.retryAfterSeconds === "number" &&
+		Number.isFinite(anyErr.retryAfterSeconds) &&
+		anyErr.retryAfterSeconds > 0
+	) {
 		return Math.min(Math.ceil(anyErr.retryAfterSeconds), MAX_RETRY_AFTER_SECONDS)
 	}
 
@@ -155,8 +191,8 @@ function isAbortLikeError(error: unknown): boolean {
 
 /**
  * Classify whether an API failure is a transient upstream/gateway/network error
- * (e.g. HTTP 503/502/504/529/429, Switchyard `no_healthy_route`/`overloaded_error`,
- * or transient socket drops) that should be retried automatically with jittered backoff.
+ * (e.g. HTTP 502/503/504/520/522/524/529/429, Switchyard `no_healthy_route`/`overloaded_error`,
+ * or truncated streams / socket drops) that should be retried automatically with jittered backoff.
  */
 export function isTransientApiError(error: unknown): boolean {
 	if (!error || isAbortLikeError(error)) {
@@ -180,7 +216,14 @@ export function isTransientApiError(error: unknown): boolean {
 		}
 	}
 
-	const rawCodes = [anyErr.code, anyErr.errorType, anyErr.type, anyErr.error?.code, anyErr.error?.type, anyErr.cause?.code]
+	const rawCodes = [
+		anyErr.code,
+		anyErr.errorType,
+		anyErr.type,
+		anyErr.error?.code,
+		anyErr.error?.type,
+		anyErr.cause?.code,
+	]
 	for (const candidate of rawCodes) {
 		if (typeof candidate === "string" && TRANSIENT_ERROR_CODES.has(candidate.toLowerCase())) {
 			return true
@@ -195,6 +238,7 @@ interface ComputeBackoffOptions {
 	retryAttempt: number
 	baseDelaySeconds: number
 	isTransient: boolean
+	statusCode?: number
 	retryAfterSeconds?: number
 	rateLimitDelaySeconds?: number
 	maxTransientDelaySeconds?: number
@@ -206,7 +250,7 @@ interface ComputeBackoffOptions {
 /**
  * Compute retry delay in whole seconds with:
  * - Server-provided `Retry-After` / `RetryInfo` precedence (+1s safety margin)
- * - Faster initial retry & tighter cap (default 30s) for transient 503/502/504/529/429 errors
+ * - Fast initial retry (<= 2s) for 502/504 gateway blips & <= 3s for 503/429, capped at 30s
  * - Symmetric jitter (±25%) to prevent synchronized thundering-herd retries
  * - Provider rate-limit floor enforcement
  */
@@ -215,6 +259,7 @@ export function computeBackoffDelaySeconds(options: ComputeBackoffOptions): numb
 		retryAttempt,
 		baseDelaySeconds,
 		isTransient,
+		statusCode,
 		retryAfterSeconds,
 		rateLimitDelaySeconds = 0,
 		maxTransientDelaySeconds = DEFAULT_MAX_TRANSIENT_DELAY_SECONDS,
@@ -230,7 +275,8 @@ export function computeBackoffDelaySeconds(options: ComputeBackoffOptions): numb
 	if (typeof retryAfterSeconds === "number" && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
 		delaySeconds = Math.min(Math.ceil(retryAfterSeconds) + 1, maxDelaySeconds)
 	} else {
-		const effectiveBase = isTransient ? Math.min(safeBase, 3) : safeBase
+		const isFastGatewayBlip = typeof statusCode === "number" && FAST_RETRY_GATEWAY_STATUSES.has(statusCode)
+		const effectiveBase = isFastGatewayBlip ? Math.min(safeBase, 2) : isTransient ? Math.min(safeBase, 3) : safeBase
 		const cap = isTransient ? Math.min(maxTransientDelaySeconds, maxDelaySeconds) : maxDelaySeconds
 		const rawExponential = Math.min(effectiveBase * Math.pow(2, safeAttempt), cap)
 		const clampedJitter = Math.max(0, Math.min(0.5, jitterRatio))

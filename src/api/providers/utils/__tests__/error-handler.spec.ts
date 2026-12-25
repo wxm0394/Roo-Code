@@ -294,4 +294,15 @@ describe("handleOpenAIError (backward compatibility)", () => {
 		expect(result.errorType).toBe("no_healthy_route")
 		expect(result.retryAfterSeconds).toBe(15)
 	})
+
+	it("should sanitize raw HTML 502 Bad Gateway pages and infer status 502", () => {
+		const html = "<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center></body></html>"
+		const error = new Error(html)
+
+		const result = handleOpenAIError(error, "OpenAI") as any
+
+		expect(result.status).toBe(502)
+		expect(result.message).toContain("502 Bad Gateway")
+		expect(result.message).not.toContain("<html>")
+	})
 })

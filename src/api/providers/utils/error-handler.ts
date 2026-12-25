@@ -10,7 +10,7 @@
  */
 
 import i18n from "../../../i18n/setup"
-import { parseRetryAfterSeconds } from "./retry-policy"
+import { parseRetryAfterSeconds, sanitizeGatewayErrorMessage } from "./retry-policy"
 
 /**
  * Handles API provider errors and transforms them into user-friendly messages
@@ -49,7 +49,8 @@ export function handleProviderError(
 
 	if (error instanceof Error) {
 		const anyErr = error as any
-		const msg = anyErr?.error?.metadata?.raw || error.message || ""
+		const rawMsg = anyErr?.error?.metadata?.raw || error.message || ""
+		const { message: msg, inferredStatus } = sanitizeGatewayErrorMessage(rawMsg)
 
 		// Log the original error details for debugging
 		console.error(`[${providerName}] API error:`, {
@@ -76,7 +77,7 @@ export function handleProviderError(
 		// Preserve HTTP status and structured details for retry/backoff + UI
 		// These fields are used by Task.backoffAndAnnounce() and ChatRow/ErrorRow
 		// to provide status-aware error messages and handling
-		const status = anyErr.status ?? anyErr.error?.status
+		const status = anyErr.status ?? anyErr.error?.status ?? inferredStatus
 		if (status !== undefined) {
 			;(wrapped as any).status = status
 		}

@@ -4,6 +4,7 @@ import {
 	extractRetryAfterFromError,
 	isTransientApiError,
 	parseRetryAfterSeconds,
+	sanitizeGatewayErrorMessage,
 } from "../retry-policy"
 
 describe("retry-policy", () => {
@@ -141,6 +142,31 @@ describe("retry-policy", () => {
 					random: () => 0,
 				}),
 			).toBe(20)
+		})
+
+		it("uses faster 2s initial retry for 502 Bad Gateway blips", () => {
+			expect(
+				computeBackoffDelaySeconds({
+					retryAttempt: 0,
+					baseDelaySeconds: 5,
+					isTransient: true,
+					statusCode: 502,
+					random: () => 0.5,
+				}),
+			).toBe(2)
+		})
+	})
+
+	describe("sanitizeGatewayErrorMessage", () => {
+		it("collapses Nginx/Cloudflare 502 HTML pages and extracts status", () => {
+			const res = sanitizeGatewayErrorMessage("<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>")
+			expect(res.inferredStatus).toBe(502)
+			expect(res.message).toBe("502 Bad Gateway (upstream gateway returned HTML error page)")
+		})
+
+		it("leaves plain JSON/text errors untouched", () => {
+			const res = sanitizeGatewayErrorMessage("upstream timeout")
+			expect(res).toEqual({ message: "upstream timeout" })
 		})
 	})
 })

@@ -36,4 +36,11 @@ describe("buildOpenAiRequestOptions", () => {
 		expect(options).toEqual({ signal })
 		expect(options).not.toHaveProperty("timeout")
 	})
+
+	it("adds Connection: close header on retryAttempt > 0 to avoid stale keep-alive 502s", () => {
+		expect(buildOpenAiRequestOptions({ retryAttempt: 0 })).toBeUndefined()
+		expect(buildOpenAiRequestOptions({ retryAttempt: 1 }, { headers: { "x-custom": "1" } })).toEqual({
+			headers: { "x-custom": "1", Connection: "close" },
+		})
+	})
 })

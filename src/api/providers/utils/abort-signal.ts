@@ -25,25 +25,30 @@ function toSdkTimeoutMs(timeoutMs: number): number {
 }
 
 /**
- * Merge caller-owned `abortSignal` and `timeoutMs` from request metadata onto
- * optional base OpenAI SDK `RequestOptions`.
+ * Merge caller-owned `abortSignal`, `timeoutMs`, and retry fresh-connection
+ * hints from request metadata onto optional base OpenAI SDK `RequestOptions`.
  *
- * Returns `base` unchanged when neither a usable timeout nor an abort signal
- * is present, keeping call signatures identical for existing callers/tests.
+ * On retries (`retryAttempt > 0`), attaches `Connection: close` so Node/undici
+ * avoids reusing a stale or half-closed keep-alive socket after a 502/503.
+ *
+ * Returns `base` unchanged when none of those options apply, keeping call
+ * signatures identical for existing callers/tests.
  */
 export function buildOpenAiRequestOptions(
-	metadata?: { abortSignal?: AbortSignal; timeoutMs?: number },
+	metadata?: { abortSignal?: AbortSignal; timeoutMs?: number; retryAttempt?: number },
 	base?: OpenAI.RequestOptions,
 ): OpenAI.RequestOptions | undefined {
 	const hasTimeout = hasUsableTimeout(metadata?.timeoutMs)
 	const signal = metadata?.abortSignal
+	const forceFreshConnection = typeof metadata?.retryAttempt === "number" && metadata.retryAttempt > 0
 
-	if (!hasTimeout && !signal) {
+	if (!hasTimeout && !signal && !forceFreshConnection) {
 		return base
 	}
 
 	return {
 		...base,
+		...(forceFreshConnection ? { headers: { ...base?.headers, Connection: "close" } } : {}),
 		...(hasTimeout ? { timeout: toSdkTimeoutMs(metadata!.timeoutMs!) } : {}),
 		...(signal ? { signal } : {}),
 	}
